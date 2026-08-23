@@ -83,6 +83,8 @@
     Rename the PDF first if it does not match.<br><br>
     <b>Section labels.</b> If the PDF has Verse / Chorus / Bridge on their own lines, they
     carry through and the Book places each block with the matching part of the chart.<br><br>
+    <b>Edit before you copy.</b> The box under each file is editable — tidy the section
+    labels or spacing there and Copy and Save will use your version.<br><br>
     <b>Scanned pages will come out empty.</b> This reads the text layer; it does not read
     pictures of text. If a file converts to nothing, that is why.
   </div>
@@ -152,7 +154,8 @@
       }
     });
     if (cur) lines.push(cur);
-    return lines.map(function(l){
+
+    var text = lines.map(function(l){
       l.parts.sort(function(a,b){ return a.x - b.x; });
       var out = "", prevEnd = null;
       l.parts.forEach(function(p){
@@ -160,8 +163,28 @@
         out += p.s;
         prevEnd = p.x;
       });
-      return out.replace(/[ \t]+/g," ").trim();
-    }).join("\n");
+      return {y:l.y, s:out.replace(/[ \t]+/g," ").trim()};
+    });
+
+    /* A PDF has no blank lines — a stanza break is just a bigger vertical
+       gap. Measure the usual line spacing and treat anything markedly
+       larger as a paragraph break, or the whole sheet arrives as one lump. */
+    var gaps = [];
+    for (var i = 1; i < text.length; i++) gaps.push(Math.abs(text[i-1].y - text[i].y));
+    var typical = 0;
+    if (gaps.length){
+      var sorted = gaps.slice().sort(function(a,b){ return a - b; });
+      typical = sorted[Math.floor(sorted.length / 2)];
+    }
+    var out = [];
+    for (var j = 0; j < text.length; j++){
+      if (j > 0){
+        var gap = Math.abs(text[j-1].y - text[j].y);
+        if (typical && gap > typical * 1.55) out.push("");
+      }
+      out.push(text[j].s);
+    }
+    return out.join("\n");
   }
 
   function convertOne(file){
@@ -187,6 +210,16 @@
     });
   }
 
+  /* Edits in the box become the text that Copy and Save use. */
+  function makeBox(i){
+    var ta = document.createElement("textarea");
+    ta.className = "out";
+    ta.value = results[i] || "";
+    ta.spellcheck = false;
+    ta.addEventListener("input", function(){ results[i] = ta.value; });
+    return ta;
+  }
+
   function renderList(){
     filesEl.innerHTML = "";
     picked.forEach(function(f, i){
@@ -203,7 +236,7 @@
         var cp = document.createElement("button");
         cp.textContent = "Copy";
         cp.addEventListener("click", function(){
-          copyText(done, cp);
+          copyText(results[i], cp);
         });
         row.appendChild(cp);
 
@@ -211,25 +244,25 @@
           var sh = document.createElement("button");
           sh.textContent = "Save to Files";
           sh.addEventListener("click", function(){
-            var file = new File([done], base + ".txt", {type:"text/plain"});
+            var file = new File([results[i]], base + ".txt", {type:"text/plain"});
             navigator.share({files:[file], title:base}).catch(function(){});
           });
           row.appendChild(sh);
         }
 
         var vw = document.createElement("button");
-        vw.textContent = "Show";
+        vw.textContent = "Hide";
         vw.addEventListener("click", function(){
-          var open = row.nextSibling && row.nextSibling.className === "out";
-          if (open){ row.parentNode.removeChild(row.nextSibling); vw.textContent="Show"; return; }
-          var ta = document.createElement("textarea");
-          ta.className = "out"; ta.value = done; ta.readOnly = false;
-          row.parentNode.insertBefore(ta, row.nextSibling);
+          var box = row.nextSibling;
+          var open = box && box.className === "out";
+          if (open){ row.parentNode.removeChild(box); vw.textContent = "Show"; return; }
+          row.parentNode.insertBefore(makeBox(i), row.nextSibling);
           vw.textContent = "Hide";
         });
         row.appendChild(vw);
       }
       filesEl.appendChild(row);
+      if (done) filesEl.appendChild(makeBox(i));
     });
   }
 
