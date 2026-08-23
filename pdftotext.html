@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PDF to Text</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PDF to Text">
+<meta name="theme-color" content="#0C0908">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--pit:#0C0908;--bone:#E3DCCB;--brass:#F5B93F;--ash:#C6BEAE;--rule:rgba(201,194,176,.34)}
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{background:var(--pit);color:var(--bone);
+    font-family:"IBM Plex Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+    padding:max(34px,calc(env(safe-area-inset-top) + 20px)) 20px 60px}
+  .wrap{max-width:760px;margin:0 auto}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap;
+    border-bottom:1px solid var(--rule);padding-bottom:14px;margin-bottom:22px}
+  h1{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:38px;line-height:1;margin:0}
+  h1 em{font-style:italic;color:var(--brass)}
+  h1 .backlink{text-decoration:none;color:var(--ash);font-size:.6em;vertical-align:.18em;
+    margin-right:8px;padding:2px 8px;border:1px solid var(--rule);border-radius:3px;
+    font-family:"IBM Plex Sans",sans-serif}
+  .sub{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.18em;
+    text-transform:uppercase;color:var(--ash)}
+  p.lead{font-size:15px;line-height:1.6;color:var(--ash);margin:0 0 22px}
+  button,label.btn{font-family:"IBM Plex Sans",sans-serif;font-size:16px;
+    background:#E8E2D5;color:#14100C;border:1.5px solid #B5AB99;border-radius:3px;
+    padding:12px 16px;cursor:pointer;display:inline-block}
+  button:hover,label.btn:hover{background:#FFFBF2}
+  button:disabled{opacity:.45;cursor:default}
+  button.go{background:var(--brass);border-color:#8A6413;font-weight:600}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+  #status{font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--brass);min-height:20px}
+  #files{display:flex;flex-direction:column;gap:8px;margin:18px 0}
+  .f{display:flex;align-items:center;gap:10px;background:rgba(227,220,203,.06);
+    border:1px solid var(--rule);border-radius:3px;padding:10px 12px;font-size:15px}
+  .f .nm{flex:1;line-height:1.25;word-break:break-word}
+  .f .sz{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ash)}
+  .f button{font-size:14px;padding:7px 11px}
+  textarea.out{width:100%;min-height:220px;font-family:"IBM Plex Mono",monospace;font-size:13px;
+    line-height:1.5;padding:11px;border:1px solid var(--rule);border-radius:3px;
+    background:#F4EFE3;color:#15110D;resize:vertical;margin:-4px 0 4px}
+  .note{border-top:1px solid var(--rule);margin-top:26px;padding-top:16px;
+    font-size:13.5px;color:var(--ash);line-height:1.65}
+  .note b{color:var(--bone)}
+  @media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><a class="backlink" href="index.html" aria-label="Back to the app list">&#8592;</a> PDF to <em>text</em></h1>
+    <div class="sub">runs on this device</div>
+  </header>
+
+  <p class="lead">Pick one or more PDFs and tap Convert. Then <b>Copy</b> the text and paste it
+  straight into the Book's Lyrics box, or <b>Save to Files</b> to keep it as a .txt named after
+  the song. Nothing is uploaded — the conversion happens here on this device.</p>
+
+  <div class="row">
+    <label class="btn" for="pick">Choose PDFs</label>
+    <input id="pick" type="file" accept="application/pdf,.pdf" multiple
+           style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+    <button class="go" id="run" disabled>Convert</button>
+    <button id="clear" disabled>Clear</button>
+  </div>
+  <div id="status">Ready.</div>
+
+  <div id="files"></div>
+
+  <div class="note">
+    <b>Naming matters.</b> The Book matches lyrics to charts by filename, so a PDF called
+    <i>Wild Night.pdf</i> becomes <i>Wild Night.txt</i> and finds the Wild Night chart.
+    Rename the PDF first if it does not match.<br><br>
+    <b>Section labels.</b> If the PDF has Verse / Chorus / Bridge on their own lines, they
+    carry through and the Book places each block with the matching part of the chart.<br><br>
+    <b>Scanned pages will come out empty.</b> This reads the text layer; it does not read
+    pictures of text. If a file converts to nothing, that is why.
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  var lib = window.pdfjsLib;
+  if (lib) lib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  var picked = [], results = [];
+  var statusEl = document.getElementById("status");
+  var filesEl  = document.getElementById("files");
+  var runBtn   = document.getElementById("run");
+  var clearBtn = document.getElementById("clear");
+
+  function say(t){ statusEl.textContent = t; }
+  function esc(t){ return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+  function canShareFiles(){
+    try{
+      return !!(navigator.canShare && navigator.canShare({files:[new File(["x"],"x.txt",{type:"text/plain"})]}));
+    }catch(e){ return false; }
+  }
+
+  function copyText(text, btn){
+    var label = btn.textContent;
+    function done(){ btn.textContent = "Copied"; setTimeout(function(){ btn.textContent = label; }, 1400); }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done).catch(fallback);
+    } else fallback();
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      try{ document.execCommand("copy"); done(); }catch(e){ btn.textContent = "Select and copy below"; }
+      ta.remove();
+    }
+  }
+
+  function download(name, text){
+    var a = document.createElement("a");
+    var blob = new Blob([text], {type:"text/plain"});
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 600);
+  }
+
+  /* Rebuild lines from positioned text runs. PDF text has no line breaks of
+     its own — items carry coordinates, so anything on the same baseline is
+     one line, and a drop in y starts a new one. */
+  function pageToText(items){
+    var lines = [], cur = null, lastY = null;
+    items.forEach(function(it){
+      var y = it.transform[5], x = it.transform[4];
+      if (lastY === null || Math.abs(y - lastY) > 2.5){
+        if (cur) lines.push(cur);
+        cur = {y:y, parts:[{x:x, s:it.str}]};
+        lastY = y;
+      } else {
+        cur.parts.push({x:x, s:it.str});
+      }
+    });
+    if (cur) lines.push(cur);
+    return lines.map(function(l){
+      l.parts.sort(function(a,b){ return a.x - b.x; });
+      var out = "", prevEnd = null;
+      l.parts.forEach(function(p){
+        if (prevEnd !== null && p.x - prevEnd > 6 && !/\s$/.test(out)) out += " ";
+        out += p.s;
+        prevEnd = p.x;
+      });
+      return out.replace(/[ \t]+/g," ").trim();
+    }).join("\n");
+  }
+
+  function convertOne(file){
+    return file.arrayBuffer().then(function(buf){
+      return lib.getDocument({data:buf}).promise;
+    }).then(function(pdf){
+      var pages = [];
+      var chain = Promise.resolve();
+      for (var i = 1; i <= pdf.numPages; i++){
+        (function(n){
+          chain = chain.then(function(){
+            return pdf.getPage(n).then(function(pg){
+              return pg.getTextContent();
+            }).then(function(tc){
+              pages.push(pageToText(tc.items));
+            });
+          });
+        })(i);
+      }
+      return chain.then(function(){
+        return pages.join("\n\n").replace(/\n{3,}/g,"\n\n").trim();
+      });
+    });
+  }
+
+  function renderList(){
+    filesEl.innerHTML = "";
+    picked.forEach(function(f, i){
+      var row = document.createElement("div"); row.className = "f";
+      var nm = document.createElement("span"); nm.className = "nm";
+      var done = results[i];
+      nm.innerHTML = esc(f.name) + (done !== undefined
+        ? '<br><span class="sz">' + (done ? (done.length + " characters") : "no text found") + '</span>'
+        : "");
+      row.appendChild(nm);
+      if (done){
+        var base = f.name.replace(/\.pdf$/i,"");
+
+        var cp = document.createElement("button");
+        cp.textContent = "Copy";
+        cp.addEventListener("click", function(){
+          copyText(done, cp);
+        });
+        row.appendChild(cp);
+
+        if (canShareFiles()){
+          var sh = document.createElement("button");
+          sh.textContent = "Save to Files";
+          sh.addEventListener("click", function(){
+            var file = new File([done], base + ".txt", {type:"text/plain"});
+            navigator.share({files:[file], title:base}).catch(function(){});
+          });
+          row.appendChild(sh);
+        }
+
+        var vw = document.createElement("button");
+        vw.textContent = "Show";
+        vw.addEventListener("click", function(){
+          var open = row.nextSibling && row.nextSibling.className === "out";
+          if (open){ row.parentNode.removeChild(row.nextSibling); vw.textContent="Show"; return; }
+          var ta = document.createElement("textarea");
+          ta.className = "out"; ta.value = done; ta.readOnly = false;
+          row.parentNode.insertBefore(ta, row.nextSibling);
+          vw.textContent = "Hide";
+        });
+        row.appendChild(vw);
+      }
+      filesEl.appendChild(row);
+    });
+  }
+
+  document.getElementById("pick").addEventListener("change", function(e){
+    picked = Array.prototype.slice.call(e.target.files || []);
+    results = [];
+    runBtn.disabled = !picked.length;
+    clearBtn.disabled = !picked.length;
+    say(picked.length ? (picked.length + " file" + (picked.length>1?"s":"") + " ready.") : "Ready.");
+    renderList();
+    e.target.value = "";
+  });
+
+  document.getElementById("clear").addEventListener("click", function(){
+    picked = []; results = []; renderList();
+    runBtn.disabled = true; clearBtn.disabled = true;
+    say("Ready.");
+  });
+
+  runBtn.addEventListener("click", function(){
+    if (!lib){ say("The PDF reader did not load — check the connection and reload."); return; }
+    runBtn.disabled = true;
+    var i = 0, saved = 0, empty = 0;
+    function next(){
+      if (i >= picked.length){
+        say("Done. " + saved + " converted" + (empty ? ", " + empty + " with no text layer" : "") +
+            ". Use Copy, or Save to Files.");
+        runBtn.disabled = false;
+        renderList();
+        return;
+      }
+      var f = picked[i];
+      say("Converting " + (i+1) + " of " + picked.length + " — " + f.name);
+      convertOne(f).then(function(txt){
+        results[i] = txt;
+        if (txt) { saved++; }
+        else empty++;
+        i++; renderList(); setTimeout(next, 250);   /* spaced so Safari allows each save */
+      }).catch(function(){
+        results[i] = ""; empty++; i++; renderList(); setTimeout(next, 250);
+      });
+    }
+    next();
+  });
+})();
+</script>
+</body>
+</html>

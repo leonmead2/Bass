@@ -295,12 +295,14 @@ body.perform #bar .hideperf{display:none}
       <code>Load file</code> takes many files at once and matches each by filename.
       A single file with no match attaches to the song you have open.
     </div></details>
-    <p>Lyrics stay on this device. Use <b>Save file</b> to keep a copy.</p>
+    <p>Lyrics stay on this device. Use <b>Save file</b> to keep a copy.
+       If the file picker gives you trouble, open the .txt in Files, copy the text,
+       paste it in the box below and tap Save.</p>
     <p id="lyrstatus" style="color:#9A6B12"></p>
     <textarea id="lyrtext" spellcheck="false"></textarea>
     <div class="pasterow">
       <button class="ctl" id="lyrload">Load file</button>
-      <input id="lyrfile" type="file" accept=".txt,.json,.md,text/plain" multiple style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+      <input id="lyrfile" type="file" multiple style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
       <button class="ctl" id="lyrsaveall">Save file</button>
       <button class="ctl" id="lyrcancel">Close</button>
       <button class="ctl" id="lyrsave" aria-pressed="true">Save</button>
@@ -326,7 +328,7 @@ body.perform #bar .hideperf{display:none}
     <div class="pasterow">
       <button class="ctl" id="chartload">Load charts file</button>
       <button class="ctl" id="chartsave">Save charts file</button>
-      <input id="chartfile" type="file" accept=".json,.txt,application/json,text/plain" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+      <input id="chartfile" type="file" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
       <button class="ctl" id="pastedelete">Delete</button>
       <button class="ctl" id="clearcache">Refresh app</button>
       <button class="ctl" id="pastecancel">Cancel</button>
@@ -836,7 +838,13 @@ document.getElementById("lyrload").addEventListener("click",function(){
 });
 document.getElementById("lyrfile").addEventListener("change",function(e){
   var files=e.target.files;
-  if(!files||!files.length) return;
+  var st0=document.getElementById("lyrstatus");
+  if(!files||!files.length){ if(st0) st0.textContent="No file came back from the picker."; return; }
+  if(st0){
+    var first=files[0];
+    st0.textContent="Picked "+files.length+" file"+(files.length>1?"s":"")+
+      " \u00b7 "+first.name+" \u00b7 "+(first.size||0)+" bytes";
+  }
 
   /* Match a filename to a chart title: drop the extension, ignore case,
      punctuation and any trailing artist name the export tacked on. */
@@ -880,6 +888,8 @@ document.getElementById("lyrfile").addEventListener("change",function(e){
           Object.keys(src).forEach(function(k){ LYRICS[k]=src[k]; matched.push(k); });
           bulk=true;
         }catch(err){ missed.push(f.name); }
+      }else if(/\.pdf$/i.test(f.name) || /^%PDF/.test(txt)){
+        missed.push(f.name+" — convert it with PDF to Text first");
       }else{
         var target=findChart(f.name);
         if(!target && files.length===1 && state.name) target=state.name;
@@ -888,7 +898,10 @@ document.getElementById("lyrfile").addEventListener("change",function(e){
       }
       if(--pending===0) finish();
     };
-    r.onerror=function(){ missed.push(f.name); if(--pending===0) finish(); };
+    r.onerror=function(){
+      missed.push(f.name+" — could not be read");
+      if(--pending===0) finish();
+    };
     r.readAsText(f);
   });
 
@@ -896,7 +909,9 @@ document.getElementById("lyrfile").addEventListener("change",function(e){
     saveStore();
     state.lyrics=true; syncLyr();
     var msg=matched.length+" attached";
-    if(missed.length) msg+=" \u00b7 "+missed.length+" with no matching chart: "+missed.slice(0,4).join(", ");
+    if(matched.length) msg+=": "+matched.slice(0,4).join(", ");
+    if(missed.length) msg+="  \u00b7  unmatched: "+missed.slice(0,4).join("; ");
+    if(!matched.length && !missed.length) msg="Files read but nothing was attached.";
     status.textContent=msg;
     if(state.name && LYRICS[state.name]) document.getElementById("lyrtext").value=LYRICS[state.name];
     buildList(document.getElementById("search").value);
