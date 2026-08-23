@@ -126,6 +126,13 @@ body.stage #pagenav button{background:rgba(240,235,222,.16)}
 #empty{padding:60px 24px;color:var(--dim);font-size:16px}
 .lyrblock{font-family:"IBM Plex Sans",sans-serif;font-size:.82em;line-height:1.5;color:var(--ink);
   opacity:.86;white-space:pre-wrap;margin:2px 0 12px;padding-left:10px;border-left:2px solid var(--rule)}
+#lyrhelp{border:1px solid #C3B9A4;border-radius:3px;padding:8px 11px;background:#FFFBF2}
+#lyrhelp summary{cursor:pointer;font-size:14px;font-weight:600}
+#lyrhelp .fmt{font-size:13px;line-height:1.7;color:#3A342A;margin-top:8px}
+#lyrhelp .fmt b{display:block;margin-top:10px;font-size:11px;letter-spacing:.14em;
+  text-transform:uppercase;color:#9A6B12}
+#lyrhelp code{background:#EDE6D8;border-radius:2px;padding:1px 5px;
+  font-family:"IBM Plex Mono",monospace;font-size:12.5px;margin-right:5px}
 #fmthelp{border:1px solid #C3B9A4;border-radius:3px;padding:8px 11px;background:#FFFBF2}
 #fmthelp summary{cursor:pointer;font-size:14px;font-weight:600}
 #fmthelp .fmt{font-size:13px;line-height:1.8;color:#3A342A;margin-top:8px}
@@ -269,12 +276,31 @@ body.perform #bar .hideperf{display:none}
 <div id="lyrdlg" role="dialog" aria-modal="true" aria-label="Lyrics">
   <div id="lyrbox">
     <h2>Lyrics</h2><p id="lyrfor"></p>
-    <p>Label blocks Verse, Chorus, Bridge and they sit with the matching section.
-       Lyrics stay on this device.</p>
+    <details id="lyrhelp"><summary>How lyrics files work</summary><div class="fmt">
+      <b>One file per song</b>
+      Name the file after the chart — <code>Wild Night.txt</code>. Capitals, underscores,
+      punctuation and a trailing <code>Lyrics</code> or <code>(1)</code> are ignored.
+      <b>Inside the file</b>
+      Put a section label on its own line, then the words underneath it.
+      <code>Verse 1</code> <code>Chorus</code> <code>Bridge</code> — numbers are fine,
+      “Verse 2” still matches a Verse section.
+      <b>Labels it knows</b>
+      Intro · Verse · Pre-Chorus · Chorus · Bridge · Solo · Instrumental · Interlude ·
+      Vamp · Breakdown · Tag · Outro · Coda · Hook · Refrain
+      <b>Where it lands</b>
+      Each block sits under the matching section of the chart. Repeated sections take
+      blocks in order. Anything unlabelled, or labelled something the chart has no
+      section for, appears at the bottom rather than being dropped.
+      <b>Loading</b>
+      <code>Load file</code> takes many files at once and matches each by filename.
+      A single file with no match attaches to the song you have open.
+    </div></details>
+    <p>Lyrics stay on this device. Use <b>Save file</b> to keep a copy.</p>
+    <p id="lyrstatus" style="color:#9A6B12"></p>
     <textarea id="lyrtext" spellcheck="false"></textarea>
     <div class="pasterow">
       <button class="ctl" id="lyrload">Load file</button>
-      <input id="lyrfile" type="file" accept=".txt,.json,.md" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
+      <input id="lyrfile" type="file" accept=".txt,.json,.md,text/plain" multiple style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none">
       <button class="ctl" id="lyrsaveall">Save file</button>
       <button class="ctl" id="lyrcancel">Close</button>
       <button class="ctl" id="lyrsave" aria-pressed="true">Save</button>
@@ -791,7 +817,10 @@ document.getElementById("lyrToggle").addEventListener("click",function(){
 });
 document.getElementById("lyrbtn").addEventListener("click",function(){
   document.getElementById("lyrfor").textContent=state.name?(state.chart.title||state.name):"Open a song first.";
-  document.getElementById("lyrtext").value=state.name?(LYRICS[state.name]||""):"";
+  var lt=document.getElementById("lyrtext");
+  lt.value=state.name?(LYRICS[state.name]||""):"";
+  lt.placeholder="Verse 1\n...\n\nChorus\n...\n\nBridge\n...";
+  var st=document.getElementById("lyrstatus"); if(st) st.textContent="";
   lyrDlg.classList.add("on");
 });
 document.getElementById("lyrcancel").addEventListener("click",function(){ lyrDlg.classList.remove("on"); });
@@ -806,18 +835,76 @@ document.getElementById("lyrload").addEventListener("click",function(){
   document.getElementById("lyrfile").click();
 });
 document.getElementById("lyrfile").addEventListener("change",function(e){
-  var f=e.target.files&&e.target.files[0]; if(!f) return;
-  var r=new FileReader();
-  r.onload=function(){
-    var txt=String(r.result||"");
-    if(/^\s*\{/.test(txt)){
-      try{ var o=JSON.parse(txt); Object.keys(o).forEach(function(k){LYRICS[k]=o[k];}); }
-      catch(err){ if(state.name) LYRICS[state.name]=txt; }
-    }else if(state.name){ LYRICS[state.name]=txt; document.getElementById("lyrtext").value=txt; }
-    saveStore(); state.lyrics=true; syncLyr(); render();
-  };
-  r.readAsText(f); e.target.value="";
+  var files=e.target.files;
+  if(!files||!files.length) return;
+
+  /* Match a filename to a chart title: drop the extension, ignore case,
+     punctuation and any trailing artist name the export tacked on. */
+  function norm(x){
+    return String(x)
+      .replace(/\.(txt|md|json)$/i,'')
+      .replace(/[\u2019\u2018]/g,"'")
+      .replace(/[_]+/g,' ')
+      .replace(/\s*\(\d+\)\s*$/,'')
+      .replace(/\s+\d+$/,'')
+      .replace(/[^a-z0-9 ]/gi,'')
+      .replace(/\s+/g,' ')
+      .trim().toLowerCase();
+  }
+  var index={};
+  Object.keys(CHARTS).forEach(function(n){ index[norm(n)]=n; });
+  function findChart(fname){
+    var q=norm(fname);
+    if(index[q]) return index[q];
+    var keys=Object.keys(index), hit=null;
+    keys.forEach(function(k){
+      if(hit) return;
+      if(k && (q===k || q.indexOf(k+' ')===0 || k.indexOf(q+' ')===0)) hit=index[k];
+    });
+    return hit;
+  }
+
+  var pending=files.length, matched=[], missed=[], bulk=null;
+  var status=document.getElementById("lyrstatus");
+  status.textContent="Reading "+pending+" file"+(pending>1?"s":"")+"\u2026";
+
+  Array.prototype.forEach.call(files,function(f){
+    var r=new FileReader();
+    r.onload=function(){
+      var txt=String(r.result||"");
+      if(/^\s*\{/.test(txt)){
+        /* a whole exported set */
+        try{
+          var o=JSON.parse(txt);
+          var src=o.lyrics||o;
+          Object.keys(src).forEach(function(k){ LYRICS[k]=src[k]; matched.push(k); });
+          bulk=true;
+        }catch(err){ missed.push(f.name); }
+      }else{
+        var target=findChart(f.name);
+        if(!target && files.length===1 && state.name) target=state.name;
+        if(target){ LYRICS[target]=txt; matched.push(target); }
+        else missed.push(f.name);
+      }
+      if(--pending===0) finish();
+    };
+    r.onerror=function(){ missed.push(f.name); if(--pending===0) finish(); };
+    r.readAsText(f);
+  });
+
+  function finish(){
+    saveStore();
+    state.lyrics=true; syncLyr();
+    var msg=matched.length+" attached";
+    if(missed.length) msg+=" \u00b7 "+missed.length+" with no matching chart: "+missed.slice(0,4).join(", ");
+    status.textContent=msg;
+    if(state.name && LYRICS[state.name]) document.getElementById("lyrtext").value=LYRICS[state.name];
+    buildList(document.getElementById("search").value);
+    render();
+  }
+  e.target.value="";
 });
+
 document.getElementById("lyrsaveall").addEventListener("click",function(){
   downloadBlob("book-lyrics.json",JSON.stringify(LYRICS,null,1),"application/json");
 });
