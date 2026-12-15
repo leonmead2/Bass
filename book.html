@@ -538,6 +538,7 @@ function render(){
 var state={chart:null,name:null,editing:null,shift:0,numbers:false,size:19,scrolling:false,speed:22,lyrics:false};
 var LYRICS={}, MYCHARTS={};
 var STORE_KEY="book.lyrics.v1", CHART_KEY="book.charts.v1", SET_KEY="book.sets.v1";
+var HIDE_KEY="book.hidden.v1", HIDDEN={};  /* built-in charts deleted on this device */
 var SETS={};          /* name -> ordered list of chart names */
 var building=[];      /* the list currently being assembled */
 var activeSet=null;   /* set driving the sidebar, or null for the full library */
@@ -548,6 +549,10 @@ function saveStore(){ try{localStorage.setItem(STORE_KEY,JSON.stringify(LYRICS))
 function loadMyCharts(){ try{var r=localStorage.getItem(CHART_KEY); if(r){MYCHARTS=JSON.parse(r)||{};
   Object.keys(MYCHARTS).forEach(function(k){CHARTS[k]=MYCHARTS[k];});}}catch(e){} }
 function saveMyCharts(){ try{localStorage.setItem(CHART_KEY,JSON.stringify(MYCHARTS));}catch(e){} }
+function loadHidden(){ try{var r=localStorage.getItem(HIDE_KEY); if(r) HIDDEN=JSON.parse(r)||{};}catch(e){}
+  Object.keys(HIDDEN).forEach(function(k){ if(!MYCHARTS[k]) delete CHARTS[k]; }); }
+function saveHidden(){ try{localStorage.setItem(HIDE_KEY,JSON.stringify(HIDDEN));}catch(e){} }
+function unhide(k){ if(HIDDEN[k]){ delete HIDDEN[k]; saveHidden(); } }
 var SECWORD=/^\s*\(?\[?(intro|verse|chorus|pre.?chorus|bridge|solo|outro|tag|ending|hook|refrain|interlude|instrumental|vamp|breakdown|coda)\b[^\n]*$/i;
 function splitLyrics(txt){
   var out=[],cur=null,pre=[];
@@ -933,19 +938,22 @@ document.getElementById("editbtn").addEventListener("click",function(){
   state.editing=state.name;
   document.getElementById("pastehead").textContent="Edit \u201c"+state.name+"\u201d";
   document.getElementById("pastetext").value=CHARTS[state.name]||"";
-  document.getElementById("pastedelete").style.display=MYCHARTS[state.name]?"":"none";
+  document.getElementById("pastedelete").style.display="";
   pasteEl.classList.add("on");
 });
 document.getElementById("pastedelete").addEventListener("click",function(){
-  if(!state.name||!MYCHARTS[state.name]) return;
-  delete MYCHARTS[state.name]; delete CHARTS[state.name];
+  if(!state.name) return;
+  var nm=state.name;
+  if(!confirm("Delete \u201c"+nm+"\u201d from the Book on this device?")) return;
+  delete MYCHARTS[nm]; delete CHARTS[nm];
+  HIDDEN[nm]=1; saveHidden();
   saveMyCharts();
   state.name=null; state.chart=null; state.editing=null;
   pasteEl.classList.remove("on");
   buildList(document.getElementById("search").value); render();
 });
 document.getElementById("chartsave").addEventListener("click",function(){
-  downloadBlob("my-book.json",JSON.stringify({charts:MYCHARTS,lyrics:LYRICS,sets:SETS},null,1),"application/json");
+  downloadBlob("my-book.json",JSON.stringify({charts:MYCHARTS,lyrics:LYRICS,sets:SETS,hidden:HIDDEN},null,1),"application/json");
 });
 document.getElementById("chartload").addEventListener("click",function(){
   document.getElementById("chartfile").click();
@@ -954,19 +962,25 @@ document.getElementById("chartfile").addEventListener("change",function(e){
   var f=e.target.files&&e.target.files[0]; if(!f) return;
   var r=new FileReader();
   r.onload=function(){
-    var txt=String(r.result||"");
+    var txt=String(r.result||""), loaded=[];
     try{
       var o=JSON.parse(txt), src=o.charts||o;
-      Object.keys(src).forEach(function(k){ MYCHARTS[k]=src[k]; CHARTS[k]=src[k]; });
+      if(o.hidden){ Object.keys(o.hidden).forEach(function(k){ HIDDEN[k]=1; if(!src[k]){ delete CHARTS[k]; delete MYCHARTS[k]; } }); saveHidden(); }
+      Object.keys(src).forEach(function(k){ MYCHARTS[k]=src[k]; CHARTS[k]=src[k]; unhide(k); loaded.push(k); });
       if(o.lyrics){ Object.keys(o.lyrics).forEach(function(k){LYRICS[k]=o.lyrics[k];}); saveStore(); }
       if(o.sets){ Object.keys(o.sets).forEach(function(k){SETS[k]=o.sets[k];}); saveSets(); }
     }catch(err){
       var c=parseChart(txt);
       var nm=c.title||("Untitled "+(Object.keys(CHARTS).length+1));
-      MYCHARTS[nm]=txt; CHARTS[nm]=txt;
+      MYCHARTS[nm]=txt; CHARTS[nm]=txt; unhide(nm); loaded.push(nm);
     }
     saveMyCharts(); pasteEl.classList.remove("on");
-    buildList(document.getElementById("search").value); render();
+    document.getElementById("search").value="";
+    buildList("");
+    /* show what was loaded: one chart opens; a replaced open song reopens */
+    if(loaded.length===1) open(loaded[0]);
+    else if(state.name && loaded.indexOf(state.name)>=0) open(state.name);
+    else render();
   };
   r.readAsText(f); e.target.value="";
 });
@@ -1015,7 +1029,7 @@ document.getElementById("pastesave").addEventListener("click",function(){
     delete CHARTS[wasEditing]; delete MYCHARTS[wasEditing];
     if(LYRICS[wasEditing]){ LYRICS[nm]=LYRICS[wasEditing]; delete LYRICS[wasEditing]; saveStore(); }
   }
-  CHARTS[nm]=txt; MYCHARTS[nm]=txt; saveMyCharts();
+  CHARTS[nm]=txt; MYCHARTS[nm]=txt; unhide(nm); saveMyCharts();
   if(isNew) downloadBlob(nm.replace(/[\/\\:]/g,"-")+".txt",txt);
   state.editing=null;
   document.getElementById("pastetext").value="";
@@ -1072,7 +1086,7 @@ document.addEventListener("keydown",function(e){
   pageMove(e.key==="ArrowDown"||e.key==="PageDown");
 });
 
-loadStore(); loadMyCharts(); loadSets(); buildList(""); sync(); syncLyr(); render();
+loadStore(); loadMyCharts(); loadHidden(); loadSets(); buildList(""); sync(); syncLyr(); render();
 })();
 </script>
 </body>
